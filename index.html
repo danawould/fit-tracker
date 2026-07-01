@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="Tracker" />
+<meta name="theme-color" content="#1F6F5C" />
+<title>Activity Tracker</title>
+<style>
+  html,body{margin:0;padding:0;background:#EEF1ED;-webkit-tap-highlight-color:transparent}
+  *{font-family:'Space Grotesk',ui-sans-serif,system-ui,-apple-system,sans-serif;box-sizing:border-box}
+  input,textarea,button{font-family:inherit}
+  ::-webkit-scrollbar{display:none}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const T = { bg:"#EEF1ED", card:"#FFFFFF", ink:"#15302A", pine:"#1F6F5C", pineSoft:"#E4EFEA",
+  gold:"#D9A535", goldSoft:"#FBF1DA", alert:"#C2502F", alertSoft:"#F6E3DC", line:"#DDE3DD", sub:"#5E6F68" };
+
+const ACTIVITIES = [
+  { key:"Push", emoji:"🏋️", strength:true },
+  { key:"Pull", emoji:"🏋️", strength:true },
+  { key:"Lower", emoji:"🏋️", strength:true },
+  { key:"Swim", emoji:"🏊", strength:false },
+  { key:"Sled push", emoji:"🛷", strength:false },
+  { key:"Airdyne bike", emoji:"🚴", strength:false },
+  { key:"Walk", emoji:"🚶", strength:false },
+  { key:"Volleyball", emoji:"🏐", strength:false },
+  { key:"Pilates", emoji:"🧘", strength:false },
+  { key:"Mobility / Stretch", emoji:"🤸", strength:false },
+  { key:"Other", emoji:"➕", strength:false },
+];
+const LIFTS = {
+  Push:["Incline chest press (machine)","DB floor press","Plank to knee/elbow","DB floor chest fly","Incline plank thread-through","Max push-ups","Max plank"],
+  Pull:["BB row","Seated row machine","DB face pulls","Lat pulldown","Straight-arm pushdown","Side plank row","Max pull-ups"],
+  Lower:["Trap bar squat","Leg press","DB goblet squat","Walking lunges","Hamstring curls"],
+};
+const K = { log:"dana_activity_log", inbody:"dana_inbody_log", set:"dana_settings" };
+const BASELINE = [{ id:"baseline", date:"2026-06-10", weight:187.9, smm:63.1, pbf:39.3, bfm:73.9, notes:"Baseline scan" }];
+
+const today = () => new Date().toISOString().slice(0,10);
+const daysBetween = (a,b) => Math.round((new Date(b)-new Date(a))/86400000);
+const pretty = (d) => new Date(d+"T00:00:00").toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const num = (v) => (v===""||v==null?null:parseFloat(v));
+const load = (k,f) => { try { const v=localStorage.getItem(k); return v==null?f:JSON.parse(v); } catch { return f; } };
+const save = (k,v) => { try { localStorage.setItem(k,JSON.stringify(v)); } catch(e){ console.error(e); } };
+
+const btn = (bg,fg) => ({ marginTop:12, width:"100%", padding:"11px 0", border:"none", borderRadius:12, background:bg, color:fg, fontWeight:700, fontSize:14, cursor:"pointer" });
+const inp = { width:"100%", padding:"10px 11px", border:"1px solid "+T.line, borderRadius:10, fontSize:14, color:T.ink, background:"#fff", boxSizing:"border-box" };
+const inpS = { width:"100%", padding:"7px 3px", border:"1px solid "+T.line, borderRadius:8, fontSize:13, textAlign:"center", boxSizing:"border-box" };
+const note = { fontSize:12.5, color:T.sub, marginTop:8, lineHeight:1.5 };
+
+function Field({label,children}){ return (
+  <div style={{marginBottom:12}}>
+    <div style={{fontSize:12,color:T.sub,marginBottom:5,fontWeight:500}}>{label}</div>{children}
+  </div>); }
+
+function App(){
+  const [tab,setTab] = useState("log");
+  const [log,setLog] = useState([]);
+  const [inbody,setInbody] = useState(BASELINE);
+  const [settings,setSettings] = useState({weeks:4,sessions:10});
+  const [picked,setPicked] = useState(null);
+
+  useEffect(()=>{
+    setLog(load(K.log,[]));
+    const b = load(K.inbody,BASELINE);
+    setInbody(b && b.length ? b : BASELINE);
+    setSettings(load(K.set,{weeks:4,sessions:10}));
+  },[]);
+
+  const persistLog = (n)=>{ setLog(n); save(K.log,n); };
+  const persistInbody = (n)=>{ setInbody(n); save(K.inbody,n); };
+  const persistSettings = (n)=>{ setSettings(n); save(K.set,n); };
+
+  const sorted = [...inbody].sort((a,b)=>(a.date<b.date?1:-1));
+  const last = sorted[0] || BASELINE[0];
+  const since = daysBetween(last.date,today());
+  const sessionsSince = log.filter(e=>{ const a=ACTIVITIES.find(x=>x.key===e.type); return a&&a.strength&&e.date>last.date; }).length;
+  const dueByTime = since >= settings.weeks*7;
+  const dueBySessions = sessionsSince >= settings.sessions;
+  const due = dueByTime || dueBySessions;
+  const daysLeft = settings.weeks*7 - since;
+  const pct = Math.min(100, Math.round((since/(settings.weeks*7))*100));
+
+  return (
+    <div style={{background:T.bg,minHeight:"100vh",color:T.ink}}>
+      <div style={{maxWidth:480,margin:"0 auto",padding:"20px 16px 40px"}}>
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:12,letterSpacing:2,textTransform:"uppercase",color:T.pine,fontWeight:600}}>Recomp · PPL w/ Austin</div>
+          <div style={{fontSize:26,fontWeight:700,marginTop:2}}>Activity Tracker</div>
+        </div>
+
+        <div style={{background:due?T.goldSoft:T.card,border:"1px solid "+(due?T.gold:T.line),borderRadius:18,padding:16,marginBottom:14}}>
+          <div style={{fontSize:13,fontWeight:600,color:T.sub}}>Next InBody scan</div>
+          <div style={{fontSize:22,fontWeight:700,marginTop:6}}>{due?"Time to scan":daysLeft<=7?("Due in "+daysLeft+" days"):("~"+daysLeft+" days to go")}</div>
+          <div style={{height:8,background:T.line,borderRadius:99,marginTop:10,overflow:"hidden"}}>
+            <div style={{width:pct+"%",height:"100%",background:due?T.gold:T.pine,transition:"width .4s"}}></div>
+          </div>
+          <div style={{fontSize:12,color:T.sub,marginTop:8}}>Last scan {pretty(last.date)} · {since} days ago · {sessionsSince} lift sessions since{dueBySessions&&!dueByTime?" — session goal hit":""}</div>
+          {due && <button onClick={()=>setTab("inbody")} style={btn(T.gold,"#3A2C07")}>Log new scan →</button>}
+        </div>
+
+        <div style={{display:"flex",gap:6,marginBottom:14}}>
+          {[["log","Log"],["history","History"],["inbody","InBody"],["plan","Plan"]].map(p=>(
+            <button key={p[0]} onClick={()=>{setTab(p[0]);setPicked(null);}}
+              style={{flex:1,padding:"9px 0",borderRadius:11,border:"none",cursor:"pointer",background:tab===p[0]?T.pine:T.card,color:tab===p[0]?"#fff":T.sub,fontWeight:600,fontSize:13}}>{p[1]}</button>
+          ))}
+        </div>
+
+        {tab==="log" && <LogTab picked={picked} setPicked={setPicked} onAdd={(e)=>{persistLog([{...e,id:Date.now().toString()},...log]);setPicked(null);setTab("history");}} />}
+        {tab==="history" && <HistoryTab log={log} onDelete={(id)=>persistLog(log.filter(e=>e.id!==id))} />}
+        {tab==="inbody" && <InbodyTab inbody={sorted} settings={settings} onSettings={persistSettings}
+          onAdd={(e)=>persistInbody([{...e,id:Date.now().toString()},...inbody])}
+          onDelete={(id)=>persistInbody(inbody.filter(x=>x.id!==id))} />}
+        {tab==="plan" && <PlanTab />}
+
+        <DataFooter log={log} inbody={inbody} settings={settings}
+          onRestore={(d)=>{ if(d.log){persistLog(d.log);} if(d.inbody){persistInbody(d.inbody);} if(d.settings){persistSettings(d.settings);} }} />
+      </div>
+    </div>
+  );
+}
+
+function LogTab({picked,setPicked,onAdd}){
+  if(picked) return <LogForm type={picked} onCancel={()=>setPicked(null)} onAdd={onAdd} />;
+  return (
+    <div>
+      <div style={{fontSize:13,color:T.sub,marginBottom:10}}>What did you do? Tap to log.</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {ACTIVITIES.map(a=>(
+          <button key={a.key} onClick={()=>setPicked(a.key)}
+            style={{background:T.card,border:"1px solid "+T.line,borderRadius:14,padding:"16px 12px",display:"flex",flexDirection:"column",gap:8,alignItems:"flex-start",cursor:"pointer",textAlign:"left"}}>
+            <span style={{background:a.strength?T.pineSoft:"#EDEFEE",borderRadius:9,padding:"5px 8px",fontSize:17}}>{a.emoji}</span>
+            <span style={{fontWeight:600,fontSize:14,color:T.ink}}>{a.key}{a.strength?" day":""}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LogForm({type,onCancel,onAdd}){
+  const isLift = !!LIFTS[type];
+  const [date,setDate] = useState(today());
+  const [felt,setFelt] = useState(0);
+  const [sore,setSore] = useState(0);
+  const [notes,setNotes] = useState("");
+  const [otherName,setOtherName] = useState("");
+  const [rows,setRows] = useState(isLift ? LIFTS[type].map(n=>({name:n,weight:"",reps:"",rir:""})) : []);
+  const upd=(i,k,v)=>setRows(rows.map((r,j)=>j===i?{...r,[k]:v}:r));
+  const addRow=()=>setRows([...rows,{name:"",weight:"",reps:"",rir:""}]);
+  const rmRow=(i)=>setRows(rows.filter((_,j)=>j!==i));
+  return (
+    <div style={{background:T.card,border:"1px solid "+T.line,borderRadius:16,padding:16}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+        <div style={{fontSize:18,fontWeight:700}}>{type==="Other"?"Other activity":isLift?(type+" day"):type}</div>
+        <button onClick={onCancel} style={{border:"none",background:"none",cursor:"pointer",fontSize:18,color:T.sub}}>✕</button>
+      </div>
+      {type==="Other" && <Field label="Name"><input value={otherName} onChange={e=>setOtherName(e.target.value)} placeholder="e.g. Beats Ride" style={inp} /></Field>}
+      <Field label="Date"><input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inp} /></Field>
+      {isLift && (
+        <div style={{marginBottom:8}}>
+          <div style={{fontSize:12,color:T.sub,marginBottom:6}}>Edit names as Austin rotates them · weight · reps · RIR</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 46px 40px 34px 20px",gap:5,alignItems:"center"}}>
+            {rows.map((r,i)=>(
+              <React.Fragment key={i}>
+                <input value={r.name} onChange={e=>upd(i,"name",e.target.value)} placeholder="exercise" style={{...inpS,textAlign:"left",padding:"7px 7px"}} />
+                <input value={r.weight} onChange={e=>upd(i,"weight",e.target.value)} placeholder="lb" inputMode="decimal" style={inpS} />
+                <input value={r.reps} onChange={e=>upd(i,"reps",e.target.value)} placeholder="rep" inputMode="numeric" style={inpS} />
+                <input value={r.rir} onChange={e=>upd(i,"rir",e.target.value)} placeholder="rir" inputMode="numeric" style={inpS} />
+                <button onClick={()=>rmRow(i)} style={{border:"none",background:"none",cursor:"pointer",color:T.sub,fontSize:14}}>✕</button>
+              </React.Fragment>
+            ))}
+          </div>
+          <button onClick={addRow} style={{marginTop:8,border:"1px dashed "+T.line,background:"#fff",color:T.pine,borderRadius:9,padding:"7px 0",width:"100%",fontWeight:600,fontSize:13,cursor:"pointer"}}>+ Add exercise</button>
+        </div>
+      )}
+      <Field label="How did it feel?"><Scale value={felt} set={setFelt} labels={["","Rough","Meh","OK","Good","Great"]} /></Field>
+      <Field label="Next-day soreness (log later if unsure)"><Scale value={sore} set={setSore} labels={["None","1","2","3","4","Wrecked"]} zero /></Field>
+      <Field label="Notes"><textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} placeholder="wrist/calf/back check, energy, appetite…" style={{...inp,resize:"none"}} /></Field>
+      <button onClick={()=>onAdd({type:(type==="Other"&&otherName)?otherName:type,date,felt,sore,notes,sets:isLift?rows:undefined})} style={btn(T.pine,"#fff")}>✓ Save entry</button>
+    </div>
+  );
+}
+
+function Scale({value,set,labels,zero}){
+  const start = zero?0:1;
+  return (
+    <div style={{display:"flex",gap:6}}>
+      {labels.map((lab,i)=> i<start?null:(
+        <button key={i} onClick={()=>set(i)}
+          style={{flex:1,padding:"8px 2px",borderRadius:9,cursor:"pointer",fontSize:12,fontWeight:600,border:"1px solid "+(value===i?T.pine:T.line),background:value===i?T.pine:"#fff",color:value===i?"#fff":T.sub}}>{lab}</button>
+      ))}
+    </div>
+  );
+}
+
+function HistoryTab({log,onDelete}){
+  if(!log.length) return (
+    <div style={{textAlign:"center",padding:"48px 24px",color:T.sub}}>
+      <div style={{fontSize:28}}>📋</div>
+      <div style={{fontWeight:600,color:T.ink,marginTop:10}}>No entries yet</div>
+      <div style={{fontSize:13,marginTop:4}}>Log your first session from the Log tab.</div>
+    </div>
+  );
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      {log.map(e=>{
+        const meta = ACTIVITIES.find(a=>a.key===e.type);
+        const done = (e.sets||[]).filter(s=>s.name&&(s.weight||s.reps));
+        return (
+          <div key={e.id} style={{background:T.card,border:"1px solid "+T.line,borderRadius:13,padding:"12px 14px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <span style={{background:meta&&meta.strength?T.pineSoft:"#EDEFEE",borderRadius:8,padding:"4px 7px",fontSize:15}}>{meta?meta.emoji:"➕"}</span>
+              <div style={{flex:1}}>
+                <div style={{fontWeight:600,fontSize:14}}>{e.type}{meta&&meta.strength?" day":""}</div>
+                <div style={{fontSize:12,color:T.sub}}>{pretty(e.date)}{e.felt?(" · felt "+["","rough","meh","ok","good","great"][e.felt]):""}{e.sore?(" · sore "+e.sore):""}</div>
+              </div>
+              <button onClick={()=>onDelete(e.id)} style={{border:"none",background:"none",cursor:"pointer",color:T.sub,fontSize:14}}>🗑</button>
+            </div>
+            {done.length>0 && (
+              <div style={{marginTop:8,fontSize:12,color:T.ink,display:"flex",flexWrap:"wrap",gap:6}}>
+                {done.map((s,i)=>(<span key={i} style={{background:T.bg,borderRadius:6,padding:"3px 7px"}}>{s.name}: {s.weight||"–"}×{s.reps||"–"}{s.rir?(" @"+s.rir):""}</span>))}
+              </div>
+            )}
+            {e.notes && <div style={{marginTop:7,fontSize:12,color:T.sub}}>{e.notes}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function InbodyTab({inbody,settings,onSettings,onAdd,onDelete}){
+  const [open,setOpen] = useState(false);
+  const [f,setF] = useState({date:today(),weight:"",smm:"",pbf:"",bfm:"",notes:""});
+  const first = inbody[inbody.length-1];
+  const latest = inbody[0];
+  const delta = (k)=> (latest&&first&&latest[k]!=null&&first[k]!=null&&latest.id!==first.id)?(latest[k]-first[k]).toFixed(1):null;
+  return (
+    <div>
+      <div style={{background:T.card,border:"1px solid "+T.line,borderRadius:14,padding:14,marginBottom:12}}>
+        <div style={{fontSize:13,fontWeight:600,marginBottom:8}}>Remind me to scan every…</div>
+        <div style={{display:"flex",gap:6}}>
+          {[2,4,5,6].map(w=>(
+            <button key={w} onClick={()=>onSettings({...settings,weeks:w})}
+              style={{flex:1,padding:"9px 0",borderRadius:10,cursor:"pointer",fontWeight:600,fontSize:13,border:"1px solid "+(settings.weeks===w?T.pine:T.line),background:settings.weeks===w?T.pine:"#fff",color:settings.weeks===w?"#fff":T.sub}}>{w} wk</button>
+          ))}
+        </div>
+        <div style={{fontSize:12,color:T.sub,marginTop:8}}>Austin logs InBody ~bi-weekly — set 2 wk to match, or 4–6 wk for less noise. Also nudges after {settings.sessions} lift sessions.</div>
+      </div>
+      {!open && <button onClick={()=>setOpen(true)} style={btn(T.pine,"#fff")}>+ Log a new scan</button>}
+      {open && (
+        <div style={{background:T.card,border:"1px solid "+T.line,borderRadius:16,padding:16,marginTop:12}}>
+          <Field label="Date"><input type="date" value={f.date} onChange={e=>setF({...f,date:e.target.value})} style={inp} /></Field>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <Field label="Weight (lb)"><input value={f.weight} inputMode="decimal" onChange={e=>setF({...f,weight:e.target.value})} style={inp} /></Field>
+            <Field label="SMM (lb)"><input value={f.smm} inputMode="decimal" onChange={e=>setF({...f,smm:e.target.value})} style={inp} /></Field>
+            <Field label="Body fat %"><input value={f.pbf} inputMode="decimal" onChange={e=>setF({...f,pbf:e.target.value})} style={inp} /></Field>
+            <Field label="Fat mass (lb)"><input value={f.bfm} inputMode="decimal" onChange={e=>setF({...f,bfm:e.target.value})} style={inp} /></Field>
+          </div>
+          <Field label="Notes"><input value={f.notes} onChange={e=>setF({...f,notes:e.target.value})} style={inp} /></Field>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>setOpen(false)} style={{...btn("#fff",T.sub),border:"1px solid "+T.line,flex:1}}>Cancel</button>
+            <button onClick={()=>{onAdd({date:f.date,weight:num(f.weight),smm:num(f.smm),pbf:num(f.pbf),bfm:num(f.bfm),notes:f.notes});setOpen(false);setF({date:today(),weight:"",smm:"",pbf:"",bfm:"",notes:""});}} style={{...btn(T.pine,"#fff"),flex:1}}>Save scan</button>
+          </div>
+        </div>
+      )}
+      {inbody.length>1 && (
+        <div style={{display:"flex",gap:8,marginTop:14}}>
+          <Trend label="SMM" val={delta("smm")} good="up" unit="lb" />
+          <Trend label="Fat mass" val={delta("bfm")} good="down" unit="lb" />
+          <Trend label="Body fat" val={delta("pbf")} good="down" unit="%" />
+        </div>
+      )}
+      <div style={{marginTop:14,display:"flex",flexDirection:"column",gap:8}}>
+        {inbody.map(s=>(
+          <div key={s.id} style={{background:T.card,border:"1px solid "+T.line,borderRadius:12,padding:"11px 13px",display:"flex",alignItems:"center",gap:10}}>
+            <span style={{fontSize:14}}>📅</span>
+            <div style={{flex:1}}>
+              <div style={{fontWeight:600,fontSize:13}}>{pretty(s.date)} {s.id==="baseline" && <span style={{color:T.sub,fontWeight:400}}>· baseline</span>}</div>
+              <div style={{fontSize:12,color:T.sub}}>{s.weight?(s.weight+" lb"):""}{s.smm?(" · SMM "+s.smm):""}{s.pbf?(" · "+s.pbf+"% BF"):""}</div>
+            </div>
+            {s.id!=="baseline" && <button onClick={()=>onDelete(s.id)} style={{border:"none",background:"none",cursor:"pointer",color:T.sub,fontSize:13}}>🗑</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function Trend({label,val,good,unit}){
+  const n = val==null?null:parseFloat(val);
+  const positive = n==null?null:(good==="up"?n>=0:n<=0);
+  const color = n==null?T.sub:(positive?T.pine:T.alert);
+  return (
+    <div style={{flex:1,background:T.card,border:"1px solid "+T.line,borderRadius:12,padding:"10px 8px",textAlign:"center"}}>
+      <div style={{fontSize:11,color:T.sub}}>{label}</div>
+      <div style={{fontSize:16,fontWeight:700,color:color}}>{n==null?"–":((n>0?"+":"")+val+unit)}</div>
+    </div>
+  );
+}
+
+function PlanTab(){
+  const Card=({title,tag,children})=>(
+    <div style={{background:T.card,border:"1px solid "+T.line,borderRadius:14,padding:14}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+        <div style={{fontWeight:700,fontSize:15}}>{title}</div>
+        {tag && <span style={{fontSize:10,textTransform:"uppercase",letterSpacing:1,fontWeight:700,color:T.pine,background:T.pineSoft,padding:"3px 7px",borderRadius:6}}>{tag}</span>}
+      </div>{children}
+    </div>
+  );
+  const Row=({d,v})=>(
+    <div style={{display:"flex",gap:10,padding:"4px 0",fontSize:13}}>
+      <span style={{width:42,color:T.pine,fontWeight:700,flexShrink:0}}>{d}</span><span style={{color:T.ink}}>{v}</span>
+    </div>
+  );
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      <Card title="Austin's split" tag="3x / wk">
+        <Row d="Mon" v="Push — chest / triceps / shoulders" />
+        <Row d="Tue" v="Pull — back / biceps / core" />
+        <Row d="Wed" v="Lower — quads / glutes / hamstrings" />
+        <Row d="Rest" v="Thu–Sun: active rest, walk 5–6k steps" />
+        <p style={note}>Coached 3x/week. Foam roll + stretch 5–7x/week. Exercises rotate by block — edit names in the log as they change.</p>
+      </Card>
+      <Card title="Your solo / fun days">
+        <p style={note}>On active-rest days: swim (favorite), sled pushes, Airdyne, or a walk. Keep them easy — recovery, not extra hard training. Log them so they show in history.</p>
+      </Card>
+      <Card title="Watch these" tag="care">
+        <Row d="Calf" v="Grade-2 tear (Feb) — no jumping; ease off if it swells" />
+        <Row d="Back" v="Low-back (right) — brace + hinge on deadlifts/rows" />
+        <Row d="Wrist" v="Left wrist tendonitis — neutral-grip DBs / straps" />
+        <p style={note}>Tell Austin live if any flare. Sheet loads (bench 105, leg press 190) are targets to rebuild toward, not starting weights.</p>
+      </Card>
+      <Card title="Fuel + recovery">
+        <p style={note}>3–5 sessions is a lot on a deficit + Wellbutrin — protect protein, eat closer to maintenance on hard days. Bone stack: D3 + K2 + magnesium + dietary calcium (doses via ND). Water ≈ lean mass in oz.</p>
+      </Card>
+      <Card title="Progression" tag="3-mo">
+        <p style={note}>July: build the movements. Aug: add isometric holds. Sept: add slow eccentrics. InBody at the end to measure the block.</p>
+      </Card>
+    </div>
+  );
+}
+
+function DataFooter({log,inbody,settings,onRestore}){
+  const [msg,setMsg] = useState("");
+  const backup = () => {
+    const data = JSON.stringify({log,inbody,settings});
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(data).then(()=>setMsg("Backup copied to clipboard ✓")).catch(()=>{ window.prompt("Copy your backup:",data); });
+    } else { window.prompt("Copy your backup:",data); }
+  };
+  const restore = () => {
+    const s = window.prompt("Paste a backup to restore (this replaces current data):");
+    if(!s) return;
+    try { onRestore(JSON.parse(s)); setMsg("Restored ✓"); } catch { setMsg("Couldn't read that backup"); }
+  };
+  return (
+    <div style={{marginTop:20,paddingTop:14,borderTop:"1px solid "+T.line,textAlign:"center"}}>
+      <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+        <button onClick={backup} style={{background:"none",border:"none",color:T.sub,fontSize:12,textDecoration:"underline",cursor:"pointer"}}>Copy backup</button>
+        <button onClick={restore} style={{background:"none",border:"none",color:T.sub,fontSize:12,textDecoration:"underline",cursor:"pointer"}}>Restore</button>
+      </div>
+      {msg && <div style={{fontSize:11,color:T.pine,marginTop:6}}>{msg}</div>}
+      <div style={{fontSize:11,color:T.sub,marginTop:6}}>Data saves on this device. Copy a backup now and then.</div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
